@@ -2,6 +2,14 @@ node_modules/
 build/
 dist/
 coverage/
+test-results/
+playwright-*.png
+hero-check*.png
+hero-check*.jpg
+.tmp-*
+src/assets/earth-*
+src/data/oman-governorates.geojson
+src/data/oman-governorates-simplified.json
 .DS_Store
 *.log
 .env*

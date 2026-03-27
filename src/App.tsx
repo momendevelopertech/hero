@@ -7,7 +7,7 @@ import HeroSection from './components/HeroSection';
 
 export default function App() {
   return (
-    <div className="min-h-screen bg-[#0A0F1E]">
+    <div className="w-full overflow-x-hidden bg-[#05080F]">
       <HeroSection />
     </div>
   );

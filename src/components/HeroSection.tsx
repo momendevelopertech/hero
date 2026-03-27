@@ -1,641 +1,527 @@
-import React, { useState, useEffect, useRef } from 'react';
-import * as THREE from 'three';
-import { Search, Package, Globe, Clock, Plane, Zap, MapPin } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { ArrowRight, Clock3, MapPin, Package, Search, ShieldCheck, Truck } from 'lucide-react';
+import OmanLogisticsMap from './OmanLogisticsMap';
+import {
+  MOCK_SHIPMENTS,
+  ROUTE_LOOKUP,
+  ROUTES,
+  type MockShipment,
+} from '../data/logisticsNetwork';
 
-/**
- * latLngToVector3 Utility
- * Converts latitude and longitude to 3D coordinates on a sphere.
- */
-function latLngToVector3(lat: number, lng: number, radius: number) {
-  const phi = (90 - lat) * (Math.PI / 180);
-  const theta = (lng + 180) * (Math.PI / 180);
-  return new THREE.Vector3(
-    -radius * Math.sin(phi) * Math.cos(theta),
-    radius * Math.cos(phi),
-    radius * Math.sin(phi) * Math.sin(theta)
+const TRACKABLE_ROUTES = ROUTES.map(({ id, keywords }) => ({ id, keywords }));
+const SAMPLE_SHIPMENTS = MOCK_SHIPMENTS.slice(0, 5);
+
+function StatPill({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="glass-shell rounded-full px-3 py-1.5 text-[11px] text-white/74">
+      <span className="mr-2 font-semibold text-[#FDB44B]">{value}</span>
+      {label}
+    </div>
   );
 }
 
-/**
- * setGlobeToOman Utility
- * Orients the globe so Oman is centered.
- */
-function setGlobeToOman(group: THREE.Group) {
-  const lat = 23.5880;
-  const lng = 58.3829;
-
-  const phi = (90 - lat) * (Math.PI / 180);
-  const theta = (lng + 180) * (Math.PI / 180);
-
-  group.rotation.y = -theta;
-  group.rotation.x = phi - Math.PI / 2;
+function ServiceCard({
+  description,
+  icon,
+  title,
+}: {
+  description: string;
+  icon: React.ReactNode;
+  title: string;
+}) {
+  return (
+    <div className="section-card rounded-[28px] p-5">
+      <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/6 text-[#FDB44B]">
+        {icon}
+      </div>
+      <h3 className="mt-4 text-lg font-black tracking-tight text-white">{title}</h3>
+      <p className="mt-2 text-sm leading-7 text-white/66">{description}</p>
+    </div>
+  );
 }
 
-/**
- * HeroSection Component - "Oman Soul" Concept
- * Ancient heritage meets modern world-class logistics.
- */
-const HeroSection: React.FC = () => {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [trackingNumber, setTrackingNumber] = useState('');
-  const [isLoaded, setIsLoaded] = useState(false);
-  const [isFocused, setIsFocused] = useState(false);
-  const [mousePos, setMousePos] = useState({ x: 0, y: 0 });
+function TrustMetric({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-[24px] border border-white/8 bg-white/[0.03] px-4 py-4 text-center">
+      <div className="text-[1.6rem] font-black tracking-tight text-white">{value}</div>
+      <div className="mt-1 text-[11px] font-semibold uppercase tracking-[0.22em] text-white/48">
+        {label}
+      </div>
+    </div>
+  );
+}
 
-  // --- THREE.JS LOGIC ---
-  useEffect(() => {
-    if (!canvasRef.current) return;
-
-    // 1. Scene Setup
-    const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
-    const renderer = new THREE.WebGLRenderer({
-      canvas: canvasRef.current,
-      antialias: true,
-      alpha: true
-    });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.setSize(window.innerWidth, window.innerHeight);
-
-    const globeGroup = new THREE.Group();
-    scene.add(globeGroup);
-
-    // 2. Globe Base
-    const radius = 2;
-    const globeGeom = new THREE.SphereGeometry(radius, 64, 64);
-    const globeMat = new THREE.MeshPhongMaterial({
-      color: "#0A1628",
-      emissive: "#0D1F3C",
-      shininess: 25
-    });
-    const globe = new THREE.Mesh(globeGeom, globeMat);
-    globeGroup.add(globe);
-
-    // Wireframe Overlay (Subtle)
-    const wireGeom = new THREE.SphereGeometry(radius * 1.01, 64, 64);
-    const wireMat = new THREE.MeshBasicMaterial({
-      color: "#F97316",
-      transparent: true,
-      opacity: 0.05,
-      wireframe: true
-    });
-    const wireframe = new THREE.Mesh(wireGeom, wireMat);
-    globeGroup.add(wireframe);
-
-    // 3. Cinematic Lighting
-    const dirLight = new THREE.DirectionalLight("#F5A623", 1.2);
-    dirLight.position.set(5, 3, 5);
-    scene.add(dirLight);
-
-    const omanLight = new THREE.PointLight("#F97316", 1.0);
-    omanLight.position.set(-3, -2, -3);
-    scene.add(omanLight);
-
-    const ambient = new THREE.AmbientLight("#1A2A4A", 0.3);
-    scene.add(ambient);
-
-    // Oman Visual Focus Glow
-    const omanGlow = new THREE.PointLight("#F97316", 1.5, 2);
-    omanGlow.position.copy(latLngToVector3(23.5880, 58.3829, 2.1));
-    globeGroup.add(omanGlow);
-
-    // 4. Atmosphere (Outer Glow)
-    const createAtmosphereTexture = () => {
-      const canvas = document.createElement('canvas');
-      canvas.width = 256;
-      canvas.height = 256;
-      const ctx = canvas.getContext('2d')!;
-      const grad = ctx.createRadialGradient(128, 128, 0, 128, 128, 128);
-      grad.addColorStop(0, 'rgba(245, 166, 35, 0.12)');
-      grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, 256, 256);
-      return new THREE.CanvasTexture(canvas);
-    };
-    const atmosphereMat = new THREE.SpriteMaterial({ map: createAtmosphereTexture(), transparent: true });
-    const atmosphere = new THREE.Sprite(atmosphereMat);
-    atmosphere.scale.set(5.5, 5.5, 1);
-    scene.add(atmosphere);
-
-    // 5. City Nodes
-    const cities = [
-      { name: 'Muscat', lat: 23.5880, lng: 58.3829, role: 'HQ', size: 0.09 },
-      { name: 'Dubai', lat: 25.2048, lng: 55.2708, role: 'Hub', size: 0.05 },
-      { name: 'Riyadh', lat: 24.7136, lng: 46.6753, role: 'Hub', size: 0.05 },
-      { name: 'London', lat: 51.5074, lng: -0.1278, role: 'Intl', size: 0.04 },
-      { name: 'Singapore', lat: 1.3521, lng: 103.8198, role: 'Intl', size: 0.04 },
-      { name: 'Frankfurt', lat: 50.1109, lng: 8.6821, role: 'Intl', size: 0.04 },
-      { name: 'Mumbai', lat: 19.0760, lng: 72.8777, role: 'Hub', size: 0.045 },
-      { name: 'Nairobi', lat: -1.2921, lng: 36.8219, role: 'Hub', size: 0.04 }
-    ];
-
-    const pulses: THREE.Mesh[] = [];
-    cities.forEach(city => {
-      const pos = latLngToVector3(city.lat, city.lng, radius);
-      const isHQ = city.role === 'HQ';
-      
-      const nodeGeom = new THREE.SphereGeometry(city.size, 16, 16);
-      const nodeMat = new THREE.MeshBasicMaterial({ color: isHQ ? 0xFFB347 : 0xF97316 });
-      const node = new THREE.Mesh(nodeGeom, nodeMat);
-      node.position.copy(pos);
-      globeGroup.add(node);
-
-      // Muscat Glow
-      if (isHQ) {
-        const hqGlow = new THREE.PointLight(0xF97316, 1.5, 1);
-        hqGlow.position.copy(pos);
-        globeGroup.add(hqGlow);
-      }
-
-      // Pulse Ring
-      const pulseGeom = new THREE.RingGeometry(city.size * 1.1, city.size * 1.2, 32);
-      const pulseMat = new THREE.MeshBasicMaterial({ color: 0xF97316, transparent: true, side: THREE.DoubleSide });
-      const pulse = new THREE.Mesh(pulseGeom, pulseMat);
-      pulse.position.copy(pos);
-      pulse.lookAt(new THREE.Vector3(0, 0, 0));
-      pulse.userData = { scale: 1, opacity: 1, speed: isHQ ? 0.02 : 0.01 };
-      globeGroup.add(pulse);
-      pulses.push(pulse);
-
-      if (isHQ) {
-        const pulse2 = pulse.clone();
-        pulse2.userData = { scale: 1.5, opacity: 0.5, speed: 0.015 };
-        globeGroup.add(pulse2);
-        pulses.push(pulse2);
-      }
-    });
-
-    // 6. Nizwa Fort Silhouette
-    const muscatPos = latLngToVector3(23.5880, 58.3829, radius);
-    const fortGroup = new THREE.Group();
-    
-    // Tower
-    const towerGeom = new THREE.CylinderGeometry(0.04, 0.045, 0.08, 16);
-    const fortMat = new THREE.MeshPhongMaterial({ color: 0xC4930A, emissive: 0xF5A623, emissiveIntensity: 0.3 });
-    const tower = new THREE.Mesh(towerGeom, fortMat);
-    tower.rotation.x = Math.PI / 2;
-    fortGroup.add(tower);
-    
-    // Battlements (top of tower)
-    const battlementGeom = new THREE.CylinderGeometry(0.048, 0.048, 0.015, 16);
-    const battlement = new THREE.Mesh(battlementGeom, fortMat);
-    battlement.position.z = 0.045;
-    battlement.rotation.x = Math.PI / 2;
-    fortGroup.add(battlement);
-    
-    // Walls
-    const wallGeom = new THREE.BoxGeometry(0.1, 0.04, 0.03);
-    const wall = new THREE.Mesh(wallGeom, fortMat);
-    wall.position.y = -0.04;
-    fortGroup.add(wall);
-
-    fortGroup.position.copy(muscatPos);
-    fortGroup.lookAt(new THREE.Vector3(0, 0, 0));
-    fortGroup.scale.set(0.8, 0.8, 0.8);
-    globeGroup.add(fortGroup);
-
-    // Label for Nizwa
-    const createTextTexture = (text: string, color: string = 'white') => {
-      const canvas = document.createElement('canvas');
-      canvas.width = 256;
-      canvas.height = 128;
-      const ctx = canvas.getContext('2d')!;
-      ctx.fillStyle = color;
-      ctx.font = 'bold 32px Arial';
-      ctx.textAlign = 'center';
-      ctx.fillText(text, 128, 64);
-      return new THREE.CanvasTexture(canvas);
-    };
-    const labelMat = new THREE.SpriteMaterial({ map: createTextTexture('نزوى | NIZWA'), transparent: true });
-    const label = new THREE.Sprite(labelMat);
-    label.scale.set(0.4, 0.2, 1);
-    label.position.copy(muscatPos.clone().multiplyScalar(1.15));
-    globeGroup.add(label);
-
-    // 7. Arc Routes (Permanent)
-    const routes = [
-      { from: 'Muscat', to: 'Dubai', color: 0xF97316, opacity: 0.6 },
-      { from: 'Muscat', to: 'Riyadh', color: 0xF97316, opacity: 0.5 },
-      { from: 'Muscat', to: 'London', color: 0xFF8C42, opacity: 0.4 },
-      { from: 'Dubai', to: 'Singapore', color: 0xF97316, opacity: 0.35 },
-      { from: 'Mumbai', to: 'Frankfurt', color: 0xF5A623, opacity: 0.3 }
-    ];
-
-    const curves: THREE.QuadraticBezierCurve3[] = [];
-    const routeMeshes: THREE.Mesh[] = [];
-    
-    routes.forEach(route => {
-      const startCity = cities.find(c => c.name === route.from)!;
-      const endCity = cities.find(c => c.name === route.to)!;
-      const start = latLngToVector3(startCity.lat, startCity.lng, radius);
-      const end = latLngToVector3(endCity.lat, endCity.lng, radius);
-      
-      const mid = start.clone().lerp(end, 0.5).normalize().multiplyScalar(radius + start.distanceTo(end) * 0.5);
-      const curve = new THREE.QuadraticBezierCurve3(start, mid, end);
-      curves.push(curve);
-
-      const tubeGeom = new THREE.TubeGeometry(curve, 64, 0.004, 8, false);
-      const tubeMat = new THREE.MeshBasicMaterial({ 
-        color: route.color, 
-        transparent: true, 
-        opacity: route.opacity,
-      });
-      const tube = new THREE.Mesh(tubeGeom, tubeMat);
-      globeGroup.add(tube);
-      routeMeshes.push(tube);
-    });
-
-    // 8. Flying Shipping Boxes
-    const boxes: { 
-      mesh: THREE.Group, 
-      curve: THREE.QuadraticBezierCurve3, 
-      t: number, 
-      speed: number, 
-      trail: THREE.Mesh[] 
-    }[] = [];
-    
-    const boxGeom = new THREE.BoxGeometry(0.08, 0.06, 0.06);
-    const boxMat = new THREE.MeshPhongMaterial({ color: 0x8B6914, emissive: 0xF97316, emissiveIntensity: 0.1 });
-    const tapeMat = new THREE.MeshBasicMaterial({ color: 0xF97316 });
-    
-    // Create PE Logo Texture
-    const createLogoTexture = () => {
-      const canvas = document.createElement('canvas');
-      canvas.width = 64;
-      canvas.height = 64;
-      const ctx = canvas.getContext('2d')!;
-      ctx.fillStyle = '#F97316';
-      ctx.fillRect(0, 0, 64, 64);
-      ctx.fillStyle = 'white';
-      ctx.font = 'bold 40px Arial';
-      ctx.textAlign = 'center';
-      ctx.fillText('PE', 32, 45);
-      return new THREE.CanvasTexture(canvas);
-    };
-    const logoTex = createLogoTexture();
-
-    for (let i = 0; i < 4; i++) {
-      const boxGroup = new THREE.Group();
-      const box = new THREE.Mesh(boxGeom, boxMat);
-      boxGroup.add(box);
-
-      // Tape Lines
-      const tape1 = new THREE.Mesh(new THREE.BoxGeometry(0.082, 0.01, 0.01), tapeMat);
-      tape1.position.y = 0.031;
-      boxGroup.add(tape1);
-      
-      const tape2 = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.01, 0.062), tapeMat);
-      tape2.position.y = 0.031;
-      boxGroup.add(tape2);
-
-      // Logo on side
-      const logoGeom = new THREE.PlaneGeometry(0.04, 0.04);
-      const logoMat = new THREE.MeshBasicMaterial({ map: logoTex, transparent: true });
-      const logo = new THREE.Mesh(logoGeom, logoMat);
-      logo.position.z = 0.031;
-      boxGroup.add(logo);
-      
-      const curve = curves[Math.floor(Math.random() * curves.length)];
-      
-      // Trail
-      const trail: THREE.Mesh[] = [];
-      for (let j = 0; j < 5; j++) {
-        const tMesh = new THREE.Mesh(new THREE.SphereGeometry(0.008, 8, 8), new THREE.MeshBasicMaterial({ color: 0xF97316, transparent: true, opacity: 0.8 - j * 0.15 }));
-        scene.add(tMesh);
-        trail.push(tMesh);
-      }
-
-      boxes.push({ mesh: boxGroup, curve, t: Math.random(), speed: 0.002 + Math.random() * 0.002, trail });
-      globeGroup.add(boxGroup);
-    }
-
-    // Particle Burst System
-    const particles: { mesh: THREE.Mesh, velocity: THREE.Vector3, life: number }[] = [];
-    const triggerBurst = (pos: THREE.Vector3) => {
-      for (let i = 0; i < 5; i++) {
-        const pGeom = new THREE.SphereGeometry(0.01, 8, 8);
-        const pMat = new THREE.MeshBasicMaterial({ color: 0xF97316, transparent: true });
-        const pMesh = new THREE.Mesh(pGeom, pMat);
-        pMesh.position.copy(pos);
-        scene.add(pMesh);
-        particles.push({
-          mesh: pMesh,
-          velocity: new THREE.Vector3((Math.random() - 0.5) * 0.05, (Math.random() - 0.5) * 0.05, (Math.random() - 0.5) * 0.05),
-          life: 1.0
-        });
-      }
-    };
-
-    // 9. Starfield
-    const starGeom = new THREE.BufferGeometry();
-    const starCount = 3000;
-    const starPos = new Float32Array(starCount * 3);
-    for (let i = 0; i < starCount * 3; i++) starPos[i] = (Math.random() - 0.5) * 100;
-    starGeom.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
-    const starMat = new THREE.PointsMaterial({ color: 0xFFFFFF, size: 0.1, transparent: true, opacity: 0.6 });
-    const stars = new THREE.Points(starGeom, starMat);
-    scene.add(stars);
-
-    // 10. Oman Quote Ribbon
-    const ribbonCanvas = document.createElement('canvas');
-    ribbonCanvas.width = 1024;
-    ribbonCanvas.height = 128;
-    const ribbonCtx = ribbonCanvas.getContext('2d')!;
-    ribbonCtx.fillStyle = 'rgba(245,166,35,0.35)';
-    ribbonCtx.font = 'bold 32px Arial';
-    ribbonCtx.textAlign = 'center';
-    ribbonCtx.fillText('سلطنة عُمان  •  بوابة العالم  •  SULTANATE OF OMAN  •  GATEWAY TO THE WORLD  •', 512, 80);
-    const ribbonTex = new THREE.CanvasTexture(ribbonCanvas);
-    ribbonTex.wrapS = THREE.RepeatWrapping;
-    
-    const ribbonGeom = new THREE.RingGeometry(3.4, 3.6, 64);
-    const ribbonMat = new THREE.MeshBasicMaterial({ map: ribbonTex, transparent: true, side: THREE.DoubleSide });
-    const ribbon = new THREE.Mesh(ribbonGeom, ribbonMat);
-    ribbon.rotation.x = Math.PI / 2;
-    scene.add(ribbon);
-
-    // Set Initial Orientation to Oman
-    setGlobeToOman(globeGroup);
-
-    // 11. Animation Loop
-    camera.position.set(0, 0, 5);
-    let isDragging = false;
-    let prevMouseX = 0;
-
-    const animate = () => {
-      requestAnimationFrame(animate);
-
-      // NO AUTOMATIC ROTATION
-      // globeGroup.rotation.y += 0.0006;
-      // stars.rotation.y -= 0.0001;
-      // ribbon.rotation.z += 0.001;
-
-      // Pulses
-      pulses.forEach(p => {
-        p.userData.scale += p.userData.speed;
-        p.userData.opacity -= p.userData.speed * 0.5;
-        if (p.userData.scale > 3) {
-          p.userData.scale = 1;
-          p.userData.opacity = 1;
-        }
-        p.scale.set(p.userData.scale, p.userData.scale, 1);
-        (p.material as THREE.MeshBasicMaterial).opacity = p.userData.opacity;
-      });
-
-      // Boxes
-      boxes.forEach(box => {
-        const prevT = box.t;
-        box.t += box.speed;
-        
-        if (box.t >= 1) {
-          triggerBurst(box.mesh.position.clone());
-          box.t = 0;
-          box.curve = curves[Math.floor(Math.random() * curves.length)];
-        }
-        
-        const pos = box.curve.getPoint(box.t);
-        box.mesh.position.copy(pos);
-        
-        // Orient box to curve tangent
-        const tangent = box.curve.getTangent(box.t).normalize();
-        box.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tangent);
-        
-        // Add some tumble
-        box.mesh.rotation.x += 0.02;
-        box.mesh.rotation.z += 0.03;
-
-        // Trails
-        box.trail.forEach((tMesh, i) => {
-          const trailT = Math.max(0, box.t - (i + 1) * 0.015);
-          tMesh.position.copy(box.curve.getPoint(trailT));
-          tMesh.scale.setScalar(1 - i * 0.15);
-        });
-      });
-
-      // Particles
-      for (let i = particles.length - 1; i >= 0; i--) {
-        const p = particles[i];
-        p.mesh.position.add(p.velocity);
-        p.life -= 0.02;
-        (p.mesh.material as THREE.MeshBasicMaterial).opacity = p.life;
-        if (p.life <= 0) {
-          scene.remove(p.mesh);
-          particles.splice(i, 1);
-        }
-      }
-
-      // Route Dash Effect (Simulated by opacity pulse)
-      routeMeshes.forEach((mesh, i) => {
-        const mat = mesh.material as THREE.MeshBasicMaterial;
-        mat.opacity = routes[i].opacity + Math.sin(Date.now() * 0.002 + i) * 0.1;
-      });
-
-      renderer.render(scene, camera);
-    };
-    animate();
-
-    // 12. Handlers
-    const handleResize = () => {
-      const w = window.innerWidth;
-      const h = window.innerHeight;
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
-
-      if (w < 768) {
-        globeGroup.position.set(0, 0, 0);
-        globeGroup.scale.set(0.8, 0.8, 0.8);
-        globeMat.opacity = 0.25;
-        globeMat.transparent = true;
-      } else if (w < 1024) {
-        globeGroup.position.set(2.5, 0, 0);
-        globeGroup.scale.set(1.2, 1.2, 1.2);
-        globeMat.opacity = 1;
-        globeMat.transparent = false;
-      } else {
-        globeGroup.position.set(2.5, 0, 0);
-        globeGroup.scale.set(1.5, 1.5, 1.5);
-        globeMat.opacity = 1;
-        globeMat.transparent = false;
-      }
-    };
-
-    const onMouseDown = (e: MouseEvent) => { isDragging = true; prevMouseX = e.clientX; };
-    const onMouseMove = (e: MouseEvent) => {
-      if (isDragging) {
-        const delta = e.clientX - prevMouseX;
-        globeGroup.rotation.y += delta * 0.005;
-        prevMouseX = e.clientX;
-      }
-      // Negate mousePos for opposite movement (parallax effect)
-      setMousePos({ 
-        x: -(e.clientX / window.innerWidth - 0.5) * 16, 
-        y: -(e.clientY / window.innerHeight - 0.5) * 16 
-      });
-    };
-    const onMouseUp = () => { isDragging = false; };
-
-    window.addEventListener('resize', handleResize);
-    window.addEventListener('mousedown', onMouseDown);
-    window.addEventListener('mousemove', onMouseMove);
-    window.addEventListener('mouseup', onMouseUp);
-    handleResize();
-
-    return () => {
-      window.removeEventListener('resize', handleResize);
-      window.removeEventListener('mousedown', onMouseDown);
-      window.removeEventListener('mousemove', onMouseMove);
-      window.removeEventListener('mouseup', onMouseUp);
-      renderer.dispose();
-    };
-  }, []);
-
-  useEffect(() => {
-    setIsLoaded(true);
-  }, []);
+function ShipmentStatusCard({
+  shipment,
+}: {
+  shipment: MockShipment;
+}) {
+  const route = ROUTE_LOOKUP[shipment.routeId];
 
   return (
-    <div className="relative h-screen w-full bg-[#05080F] overflow-hidden flex flex-col text-white font-sans">
-      <style dangerouslySetInnerHTML={{ __html: `
-        @import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@900&family=Inter:wght@400;700;900&display=swap');
-        
-        @keyframes slide-up {
-          from { opacity: 0; transform: translateY(50px); }
-          to { opacity: 1; transform: translateY(0); }
-        }
-        @keyframes pulse-glow {
-          0%, 100% { text-shadow: 0 0 10px rgba(249, 115, 22, 0.4); }
-          50% { text-shadow: 0 0 30px rgba(249, 115, 22, 0.8); }
-        }
-        @keyframes shimmer {
-          0% { transform: translateX(-100%); }
-          100% { transform: translateX(100%); }
-        }
-        @keyframes plane-move {
-          0% { transform: translateX(0); }
-          100% { transform: translateX(10px); }
-        }
-        
-        .animate-slide-up { animation: slide-up 0.9s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
-        .delay-200 { animation-delay: 0.2s; }
-        .delay-400 { animation-delay: 0.4s; }
-        .delay-600 { animation-delay: 0.6s; }
-        
-        .glass-bar {
-          background: rgba(255, 255, 255, 0.06);
-          backdrop-filter: blur(16px);
-          border: 1px solid rgba(249, 115, 22, 0.25);
-        }
-      `}} />
-
-      {/* THREE.JS CANVAS */}
-      <canvas ref={canvasRef} className="absolute inset-0 z-0 outline-none" />
-
-      {/* NAVBAR */}
-      <nav className={`absolute top-0 left-0 w-full z-50 px-8 py-6 flex items-center justify-between transition-all duration-1000 ${isLoaded ? 'translate-y-0 opacity-100' : '-translate-y-10 opacity-0'}`}>
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 bg-[#F97316] rounded-xl flex items-center justify-center shadow-lg shadow-orange-500/20">
-            <Package className="text-white w-6 h-6" />
+    <div className="glass-shell rounded-[24px] px-4 py-3.5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <div className="text-[11px] font-semibold uppercase tracking-[0.28em] text-[#FDB44B]">
+            Live Shipment
           </div>
-          <span className="text-xl font-black tracking-tighter">PARCEL<span className="text-[#F97316]">EXPRESS</span></span>
+          <div className="mt-1 text-lg font-black tracking-tight text-white md:text-xl">
+            {shipment.trackingNumber}
+          </div>
         </div>
-        <div className="hidden md:flex items-center gap-8 text-xs font-bold uppercase tracking-widest text-white/60">
-          <a href="#" className="hover:text-[#F97316] transition-colors">Services</a>
-          <a href="#" className="hover:text-[#F97316] transition-colors">About</a>
-          <a href="#" className="hover:text-[#F97316] transition-colors">Contact</a>
-          <button className="px-6 py-2 rounded-lg border border-white/10 bg-white/5 hover:bg-white/10 transition-all">Login</button>
+        <div className="rounded-full border border-[#37C5D6]/20 bg-[#081720]/70 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.24em] text-[#9FE7F0]">
+          {shipment.status}
         </div>
-      </nav>
+      </div>
 
-      {/* HERO CONTENT */}
-      <main className="relative z-10 flex-1 container mx-auto px-6 flex flex-col justify-center items-start pointer-events-none">
-        <div 
-          className="max-w-3xl pointer-events-auto"
-          style={{ transform: `translateX(${mousePos.x}px) translateY(${mousePos.y}px)` }}
-        >
-          <h1 className={`text-[clamp(2.8rem,5.5vw,5rem)] font-black leading-[0.9] mb-6 opacity-0 ${isLoaded ? 'animate-slide-up' : ''}`} style={{ fontFamily: 'Montserrat, sans-serif' }}>
-            From the <br />
-            <span className="text-[#F97316] animate-[pulse-glow_3s_infinite]">World</span>, <br />
-            To Your Door
-          </h1>
+      <div className="mt-3 grid gap-2.5 md:grid-cols-3">
+        <div>
+          <div className="text-[10px] font-semibold uppercase tracking-[0.24em] text-white/42">
+            Active Route
+          </div>
+          <div className="mt-1 text-[13px] font-bold text-white md:text-sm">{route.label}</div>
+        </div>
+        <div>
+          <div className="text-[10px] font-semibold uppercase tracking-[0.24em] text-white/42">
+            Checkpoint
+          </div>
+          <div className="mt-1 text-[13px] font-bold text-white md:text-sm">{shipment.currentCheckpoint}</div>
+        </div>
+        <div>
+          <div className="text-[10px] font-semibold uppercase tracking-[0.24em] text-white/42">
+            ETA
+          </div>
+          <div className="mt-1 text-[13px] font-bold text-white md:text-sm">{shipment.eta}</div>
+        </div>
+      </div>
 
-          <p className={`text-lg text-white/60 mb-10 max-w-lg opacity-0 ${isLoaded ? 'animate-slide-up delay-200' : ''}`}>
-            Parcel Express is Oman's gateway to global logistics. We blend ancient Omani heritage with world-class delivery technology.
-          </p>
+      <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/8">
+        <div
+          className="h-full rounded-full bg-gradient-to-r from-[#37C5D6] via-[#FDB44B] to-[#F97316]"
+          style={{ width: `${Math.round(shipment.progress * 100)}%` }}
+        />
+      </div>
+      <div className="mt-1.5 text-[12px] leading-5 text-white/66 md:text-sm md:leading-6">
+        {shipment.laneNote}
+      </div>
+    </div>
+  );
+}
 
-          {/* TRACKING BAR */}
-          <div className={`w-full max-w-xl mb-12 opacity-0 ${isLoaded ? 'animate-slide-up delay-400' : ''}`}>
-            <div className={`glass-bar p-2 rounded-2xl flex flex-col md:flex-row gap-2 transition-all duration-300 ${isFocused ? 'ring-2 ring-orange-500/40 shadow-[0_8px_32px_rgba(249,115,22,0.15)]' : ''}`}>
-              <div className="flex-1 flex items-center px-4 gap-4">
-                <Plane className={`w-5 h-5 transition-colors ${isFocused ? 'text-[#F97316]' : 'text-white/30'} group-hover:animate-[plane-move_0.5s_infinite_alternate]`} />
-                <input 
-                  type="text" 
-                  placeholder="Enter Tracking Number" 
-                  value={trackingNumber}
-                  onFocus={() => setIsFocused(true)}
-                  onBlur={() => setIsFocused(false)}
-                  onChange={(e) => setTrackingNumber(e.target.value)}
-                  className="bg-transparent border-none outline-none w-full py-4 text-white placeholder:text-white/20 font-bold"
-                />
+const HeroSection: React.FC = () => {
+  const [trackingNumber, setTrackingNumber] = useState('');
+  const [isLoaded, setIsLoaded] = useState(false);
+  const [highlightedRouteId, setHighlightedRouteId] = useState<string>('muscat-salalah');
+  const [routeCursor, setRouteCursor] = useState(0);
+  const [activeShipment, setActiveShipment] = useState<MockShipment | null>(MOCK_SHIPMENTS[0]);
+
+  useEffect(() => {
+    const frameId = requestAnimationFrame(() => setIsLoaded(true));
+    return () => cancelAnimationFrame(frameId);
+  }, []);
+
+  const focusRoute = (routeId: string) => {
+    setHighlightedRouteId(routeId);
+
+    const routeIndex = TRACKABLE_ROUTES.findIndex((route) => route.id === routeId);
+    if (routeIndex >= 0) {
+      setRouteCursor(routeIndex);
+    }
+  };
+
+  const focusShipment = (shipment: MockShipment) => {
+    setTrackingNumber(shipment.trackingNumber);
+    setActiveShipment(shipment);
+    focusRoute(shipment.routeId);
+  };
+
+  const focusRouteOnly = (routeId: string) => {
+    setActiveShipment(null);
+    focusRoute(routeId);
+  };
+
+  const handleTrackRoute = () => {
+    const normalized = trackingNumber.trim().toLowerCase();
+
+    if (normalized) {
+      const matchedShipment = MOCK_SHIPMENTS.find(
+        (shipment) => shipment.trackingNumber.toLowerCase() === normalized,
+      );
+
+      if (matchedShipment) {
+        focusShipment(matchedShipment);
+        return;
+      }
+
+      const matchedShipmentByPartial = MOCK_SHIPMENTS.find((shipment) =>
+        shipment.trackingNumber.toLowerCase().includes(normalized),
+      );
+
+      if (matchedShipmentByPartial) {
+        focusShipment(matchedShipmentByPartial);
+        return;
+      }
+
+      const matchedRoute = TRACKABLE_ROUTES.find((route) =>
+        route.keywords.some((keyword) => normalized.includes(keyword)),
+      );
+
+      if (matchedRoute) {
+        focusRouteOnly(matchedRoute.id);
+        return;
+      }
+    }
+
+    const nextCursor = (routeCursor + 1) % TRACKABLE_ROUTES.length;
+    focusRouteOnly(TRACKABLE_ROUTES[nextCursor].id);
+  };
+
+  return (
+    <>
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Montserrat:wght@700;800;900&display=swap');
+
+        html {
+          scroll-behavior: smooth;
+        }
+
+        @keyframes hero-rise {
+          from {
+            opacity: 0;
+            transform: translateY(22px);
+          }
+          to {
+            opacity: 1;
+            transform: translateY(0);
+          }
+        }
+
+        @keyframes pulse-word {
+          0%, 100% {
+            text-shadow: 0 0 16px rgba(253, 180, 75, 0.18);
+          }
+          50% {
+            text-shadow: 0 0 30px rgba(55, 197, 214, 0.22);
+          }
+        }
+
+        @keyframes glass-shimmer {
+          0% {
+            transform: translateX(-120%);
+          }
+          100% {
+            transform: translateX(140%);
+          }
+        }
+
+        .hero-rise {
+          opacity: 0;
+        }
+
+        .hero-rise.is-loaded {
+          animation: hero-rise 0.78s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        .hero-delay-1 {
+          animation-delay: 0.12s;
+        }
+
+        .hero-delay-2 {
+          animation-delay: 0.24s;
+        }
+
+        .hero-delay-3 {
+          animation-delay: 0.34s;
+        }
+
+        .pulse-word {
+          animation: pulse-word 3.8s ease-in-out infinite;
+        }
+
+        .glass-shell {
+          background: linear-gradient(135deg, rgba(255,255,255,0.08), rgba(255,255,255,0.03));
+          backdrop-filter: blur(18px);
+          border: 1px solid rgba(255,255,255,0.08);
+          box-shadow:
+            inset 0 1px 0 rgba(255,255,255,0.04),
+            0 18px 56px rgba(0, 0, 0, 0.24);
+        }
+
+        .section-card {
+          background: linear-gradient(145deg, rgba(255,255,255,0.07), rgba(255,255,255,0.03));
+          backdrop-filter: blur(10px);
+          border: 1px solid rgba(255,255,255,0.08);
+          box-shadow:
+            inset 0 1px 0 rgba(255,255,255,0.04),
+            0 16px 40px rgba(0,0,0,0.18);
+        }
+
+        .button-sheen::after {
+          content: '';
+          position: absolute;
+          inset: -1px;
+          background: linear-gradient(90deg, transparent, rgba(255,255,255,0.22), transparent);
+          animation: glass-shimmer 2.8s ease-in-out infinite;
+        }
+      `}</style>
+
+      <section id="hero" className="relative bg-[#05080F] text-white">
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(55,197,214,0.12),transparent_30%),radial-gradient(circle_at_bottom_left,rgba(253,180,75,0.12),transparent_34%)]" />
+        <div className="absolute inset-0 opacity-20 [background-image:linear-gradient(rgba(255,255,255,0.04)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.04)_1px,transparent_1px)] [background-size:120px_120px]" />
+        <div className="absolute right-[-10rem] top-[-8rem] h-[24rem] w-[24rem] rounded-full bg-[#37C5D6]/10 blur-3xl" />
+        <div className="absolute bottom-[-10rem] left-[-6rem] h-[24rem] w-[24rem] rounded-full bg-[#FDB44B]/10 blur-3xl" />
+
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between px-5 py-4 md:px-8 lg:px-12">
+          <div className="pointer-events-auto flex items-center gap-3">
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#F97316] shadow-[0_16px_40px_rgba(249,115,22,0.3)]">
+              <Package className="h-5 w-5 text-white" />
+            </div>
+            <div>
+              <div className="text-[11px] font-semibold uppercase tracking-[0.38em] text-white/45">
+                Parcel Express
               </div>
-              <button className="relative overflow-hidden bg-[#F97316] hover:bg-orange-600 text-white px-10 py-4 rounded-xl font-black transition-all group">
-                <span className="relative z-10 flex items-center gap-2 uppercase tracking-widest text-xs">
-                  Track <Package className="w-4 h-4" />
-                </span>
-                <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/30 to-transparent -translate-x-full group-hover:animate-[shimmer_1.5s_infinite]" />
-              </button>
+              <div className="text-lg font-black tracking-tight text-white">
+                parcelexpress<span className="text-[#F97316]">.om</span>
+              </div>
             </div>
           </div>
 
-          {/* STATS ROW */}
-          <div className={`flex items-center gap-8 md:gap-16 opacity-0 ${isLoaded ? 'animate-slide-up delay-600' : ''}`}>
-            <StatItem icon={<Globe className="w-5 h-5" />} value={150} suffix="+" label="Countries" />
-            <div className="w-[1px] h-10 bg-orange-500/30" />
-            <StatItem icon={<Package className="w-5 h-5" />} value={10} suffix="M+" label="Parcels" />
-            <div className="w-[1px] h-10 bg-orange-500/30" />
-            <StatItem icon={<Zap className="w-5 h-5" />} value={99.9} suffix="%" label="On-Time" />
+          <div className="pointer-events-auto hidden items-center gap-3 md:flex">
+            <span className="rounded-full border border-white/10 bg-white/5 px-4 py-2 text-[11px] font-semibold uppercase tracking-[0.3em] text-white/60">
+              Oman Domestic Logistics
+            </span>
+            <a
+              href="#cta"
+              className="rounded-full border border-white/12 bg-white/8 px-5 py-2.5 text-sm font-semibold text-white transition hover:border-[#37C5D6]/40 hover:bg-white/12"
+            >
+              Book Shipment
+            </a>
           </div>
         </div>
-      </main>
 
-      {/* FOOTER INFO */}
-      <div className="absolute bottom-10 left-10 z-20 flex items-center gap-4 text-[10px] uppercase tracking-[0.4em] font-black text-white/30">
-        <MapPin className="w-3 h-3 text-[#F97316]" />
-        Muscat, Sultanate of Oman
-      </div>
-    </div>
-  );
-};
+        <div className="relative z-10 mx-auto max-w-7xl px-5 pb-10 pt-24 md:px-8 md:pb-12 md:pt-20 lg:px-12 lg:pb-16 lg:pt-28">
+          <div className="grid w-full gap-8 lg:grid-cols-[minmax(0,0.74fr)_minmax(0,1.02fr)] lg:items-start lg:gap-8 xl:grid-cols-[minmax(0,0.76fr)_minmax(0,1.04fr)] xl:gap-10">
+            <div className="max-w-[34rem] lg:max-w-[30rem] xl:max-w-[31rem] 2xl:max-w-[34rem]">
+              <div
+                className={`hero-rise inline-flex items-center gap-2 rounded-full border border-[#FDB44B]/20 bg-white/[0.04] px-3.5 py-1.5 text-[10px] font-semibold uppercase tracking-[0.22em] text-[#FFE7B8] ${isLoaded ? 'is-loaded' : ''}`}
+              >
+                <span className="relative h-3.5 w-5 overflow-hidden rounded-[3px] border border-white/20">
+                  <span className="absolute inset-y-0 left-0 w-[28%] bg-[#D71920]" />
+                  <span className="absolute right-0 top-0 h-1/3 w-[72%] bg-white" />
+                  <span className="absolute right-0 top-1/3 h-1/3 w-[72%] bg-[#D71920]" />
+                  <span className="absolute right-0 bottom-0 h-1/3 w-[72%] bg-[#007A3D]" />
+                </span>
+                Premium Oman Logistics Platform
+              </div>
 
-const StatItem: React.FC<{ icon: React.ReactNode, value: number, suffix: string, label: string }> = ({ icon, value, suffix, label }) => {
-  const [count, setCount] = useState(0);
-  
-  useEffect(() => {
-    let start = 0;
-    const duration = 2000;
-    const increment = value / (duration / 16);
-    const timer = setInterval(() => {
-      start += increment;
-      if (start >= value) {
-        setCount(value);
-        clearInterval(timer);
-      } else {
-        setCount(start);
-      }
-    }, 16);
-    return () => clearInterval(timer);
-  }, [value]);
+              <h1
+                className={`hero-rise mt-4 font-black leading-[0.9] tracking-[-0.05em] text-white ${isLoaded ? 'is-loaded hero-delay-1' : ''}`}
+                style={{
+                  fontFamily: 'Montserrat, Inter, sans-serif',
+                  fontSize: 'clamp(2.1rem, min(4.15vw, 7.25vh), 4.1rem)',
+                }}
+              >
+                Across
+                <br />
+                <span className="pulse-word bg-gradient-to-r from-[#FDB44B] via-[#F97316] to-[#37C5D6] bg-clip-text text-transparent">
+                  Oman
+                </span>
+                ,
+                <br />
+                To Every Door
+              </h1>
 
-  return (
-    <div className="flex flex-col">
-      <div className="flex items-center gap-2 mb-1">
-        <span className="text-[#F97316]">{icon}</span>
-        <span className="text-3xl font-black tabular-nums">
-          {Number.isInteger(value) ? Math.floor(count) : count.toFixed(1)}{suffix}
-        </span>
-      </div>
-      <span className="text-[10px] uppercase tracking-[0.2em] font-bold text-white/40">{label}</span>
-    </div>
+              <p
+                className={`hero-rise mt-3 max-w-xl text-sm leading-6 text-white/66 md:text-[14px] md:leading-6 xl:text-[15px] xl:leading-7 ${isLoaded ? 'is-loaded hero-delay-2' : ''}`}
+              >
+                A premium domestic logistics network built for the Sultanate only,
+                with live corridors linking Muscat to major delivery cities across
+                Oman in one focused, high-clarity platform.
+              </p>
+
+              <div
+                id="track-panel"
+                className={`hero-rise pointer-events-auto mt-5 max-w-xl ${isLoaded ? 'is-loaded hero-delay-2' : ''}`}
+              >
+                <div className="glass-shell flex flex-col gap-2 rounded-[24px] p-2 md:flex-row md:items-center md:p-2.5">
+                  <div className="flex min-w-0 flex-1 items-center gap-3 rounded-2xl bg-black/10 px-4 py-3">
+                    <Search className="h-4 w-4 shrink-0 text-white/40" />
+                    <input
+                      type="text"
+                      value={trackingNumber}
+                      onChange={(event) => setTrackingNumber(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') {
+                          handleTrackRoute();
+                        }
+                      }}
+                      placeholder="Track Salalah, Sohar, Nizwa, Sur, or Khasab routes"
+                      className="w-full bg-transparent text-sm font-semibold text-white outline-none placeholder:text-white/28"
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleTrackRoute}
+                    className="button-sheen relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#FDB44B] via-[#F97316] to-[#F97316] px-6 py-3.5 text-left shadow-[0_16px_40px_rgba(249,115,22,0.26)] transition hover:brightness-105"
+                  >
+                    <span className="relative z-10 flex items-center justify-between gap-4 text-[11px] font-black uppercase tracking-[0.28em] text-white">
+                      Track Route
+                      <ArrowRight className="h-4 w-4" />
+                    </span>
+                  </button>
+                </div>
+
+                <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                  <span className="text-[10px] font-semibold uppercase tracking-[0.22em] text-white/38">
+                    Sample IDs
+                  </span>
+                  {SAMPLE_SHIPMENTS.map((shipment) => (
+                    <button
+                      key={shipment.trackingNumber}
+                      type="button"
+                      onClick={() => focusShipment(shipment)}
+                      className={`rounded-full border px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.18em] transition ${
+                        activeShipment?.trackingNumber === shipment.trackingNumber
+                          ? 'border-[#FDB44B]/30 bg-[#FDB44B]/14 text-[#FFE5B6]'
+                          : 'border-white/10 bg-white/[0.03] text-white/58 hover:border-[#37C5D6]/30 hover:text-white/80'
+                      }`}
+                    >
+                      {shipment.trackingNumber}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div
+                className={`hero-rise pointer-events-auto mt-4 flex flex-wrap gap-2 ${isLoaded ? 'is-loaded hero-delay-3' : ''}`}
+              >
+                <StatPill label="Primary dispatch control" value="Muscat HQ" />
+                <StatPill label="Live corridors" value="5 Lanes" />
+                <StatPill label="Domestic focus" value="100% Oman" />
+              </div>
+
+              <div
+                className={`hero-rise pointer-events-none mt-4 flex flex-wrap items-center gap-2 text-[10px] uppercase tracking-[0.24em] text-white/38 ${isLoaded ? 'is-loaded hero-delay-3' : ''}`}
+              >
+                <div className="glass-shell flex items-center gap-2 rounded-full px-3.5 py-1.5">
+                  <MapPin className="h-4 w-4 text-[#FDB44B]" />
+                  Muscat, Sultanate of Oman
+                </div>
+                <div className="glass-shell flex items-center gap-2 rounded-full px-3.5 py-1.5">
+                  <Truck className="h-4 w-4 text-[#37C5D6]" />
+                  Interactive domestic route map
+                </div>
+              </div>
+
+              {activeShipment ? (
+                <div
+                  className={`hero-rise pointer-events-auto mt-4 max-w-xl ${isLoaded ? 'is-loaded hero-delay-3' : ''}`}
+                >
+                  <ShipmentStatusCard shipment={activeShipment} />
+                </div>
+              ) : null}
+            </div>
+
+            <div className={`hero-rise w-full self-start lg:pt-4 xl:pl-2 xl:pt-6 ${isLoaded ? 'is-loaded hero-delay-2' : ''}`}>
+              <OmanLogisticsMap
+                highlightedRouteId={highlightedRouteId}
+                trackedShipment={activeShipment}
+              />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="relative overflow-hidden bg-[linear-gradient(135deg,#0C141D_0%,#15222D_55%,#111C25_100%)] px-5 py-16 text-white md:px-8 lg:px-12">
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,rgba(253,180,75,0.09),transparent_24%),radial-gradient(circle_at_bottom_right,rgba(55,197,214,0.1),transparent_26%)]" />
+        <div className="relative mx-auto max-w-7xl">
+          <div className="max-w-2xl">
+            <div className="text-[11px] font-semibold uppercase tracking-[0.34em] text-[#FFE0A8]">
+              Why Choose ParcelExpress Oman
+            </div>
+            <h2
+              className="mt-3 text-[clamp(2rem,4vw,3.1rem)] font-black leading-[0.96] tracking-[-0.04em] text-white"
+              style={{ fontFamily: 'Montserrat, Inter, sans-serif' }}
+            >
+              Built for premium domestic delivery across the Sultanate.
+            </h2>
+            <p className="mt-4 max-w-2xl text-sm leading-7 text-white/64 md:text-[15px]">
+              Clear route visibility, Oman-only operational focus, and a service
+              experience designed to feel intentional from dispatch to delivery.
+            </p>
+          </div>
+
+          <div className="mt-10 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+            <ServiceCard
+              description="Guaranteed 24h domestic shipping across governorates with priority dispatch logic."
+              icon={<Clock3 className="h-5 w-5" />}
+              title="Next-Day Delivery"
+            />
+            <ServiceCard
+              description="Live route visibility with shipment movement from dispatch to delivery handoff."
+              icon={<Search className="h-5 w-5" />}
+              title="Real-Time Tracking"
+            />
+            <ServiceCard
+              description="Insured shipments with controlled handling and end-to-end protection standards."
+              icon={<ShieldCheck className="h-5 w-5" />}
+              title="Secure Handling"
+            />
+            <ServiceCard
+              description="Full Oman coverage from Musandam to Dhofar through one domestic-first network."
+              icon={<MapPin className="h-5 w-5" />}
+              title="100% Oman Coverage"
+            />
+          </div>
+
+          <div className="mt-10 rounded-[30px] border border-white/8 bg-black/10 p-4 md:p-6">
+            <div className="text-[11px] font-semibold uppercase tracking-[0.3em] text-white/48">
+              Trust Indicators
+            </div>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <TrustMetric label="Active Lanes" value="5+" />
+              <TrustMetric label="Governorates Covered" value="7" />
+              <TrustMetric label="Average Delivery" value="24h" />
+              <TrustMetric label="Domestic Focus" value="100%" />
+            </div>
+          </div>
+
+          <div
+            id="cta"
+            className="glass-shell mt-10 flex flex-col items-start justify-between gap-5 rounded-[32px] px-6 py-6 md:flex-row md:items-center md:px-8"
+          >
+            <div className="max-w-2xl">
+              <div className="text-[11px] font-semibold uppercase tracking-[0.3em] text-[#FFE0A8]">
+                Start Shipping
+              </div>
+              <h3 className="mt-2 text-2xl font-black tracking-tight text-white">
+                Launch your next domestic shipment with ParcelExpress Oman.
+              </h3>
+              <p className="mt-2 text-sm leading-7 text-white/66">
+                Book a shipment, track a live lane, or move directly into your next
+                Oman delivery flow.
+              </p>
+            </div>
+
+            <div className="flex flex-col gap-3 sm:flex-row">
+              <a
+                href="#track-panel"
+                className="rounded-full border border-white/12 bg-white/8 px-5 py-3 text-sm font-semibold text-white transition hover:border-[#37C5D6]/40 hover:bg-white/12"
+              >
+                Track Now
+              </a>
+              <a
+                href="#hero"
+                className="button-sheen relative overflow-hidden rounded-full bg-gradient-to-r from-[#FDB44B] via-[#F97316] to-[#F97316] px-6 py-3 text-sm font-bold text-white shadow-[0_16px_40px_rgba(249,115,22,0.24)]"
+              >
+                <span className="relative z-10">Start Shipping Now</span>
+              </a>
+            </div>
+          </div>
+        </div>
+      </section>
+    </>
   );
 };
 
